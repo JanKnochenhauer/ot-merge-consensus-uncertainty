@@ -1,0 +1,2 @@
+# Prevent CRLF conversion: the registered SHA-256 is of the LF file with a trailing newline.
+*.py -text
