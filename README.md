@@ -41,7 +41,7 @@ Datasets, downloaded on demand: CIFAR-10 and the SVHN test split via torchvision
 
 ## Running the experiment
 
-Please register the preregistration on OSF before the full confirmatory run. The script writes outputs next to itself, independent of the current working directory. Useful commands, all verified against the script's `argparse`:
+The preregistration is registered on OSF ([osf.io/4rqs2](https://osf.io/4rqs2)). The script writes outputs next to itself, independent of the current working directory. Useful commands, all verified against the script's `argparse`:
 
 ```bash
 python user_cnn_consensus_v14.py
@@ -121,13 +121,13 @@ certutil -hashfile user_cnn_consensus_v14.py SHA256
 
 CRLF conversion changes this hash. This repository includes a `.gitattributes` file with `*.py -text` so Git does not rewrite line endings on checkout. If you copy the file by hand, keep LF endings and a trailing newline.
 
-The script logs its own SHA-256 into the JSON output. Formal preregistration requires an external timestamp (OSF or a public Git commit) before the confirmatory run.
+The script logs its own SHA-256 into the JSON output. The external timestamps are the OSF registration and the Git tag `v14-prereg`, both created before the confirmatory run.
 
 ## Preregistration
 
-The preregistration text is `preregistration_osf.md`. OSF deposit: [OSF-Link].
+The preregistration text is `preregistration_osf.md`. OSF preregistration: [osf.io/4rqs2](https://osf.io/4rqs2).
 
-Please register that document before running the full confirmatory benchmark.
+The preregistration was registered on OSF before the full confirmatory benchmark was run. The registered version of the script and this document is the Git tag `v14-prereg`.
 
 ## Citation
 

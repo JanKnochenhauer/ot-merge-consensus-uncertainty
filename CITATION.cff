@@ -11,7 +11,7 @@ repository-code: "https://github.com/JanKnochenhauer/ot-merge-consensus-uncertai
 url: "https://github.com/JanKnochenhauer/ot-merge-consensus-uncertainty"
 identifiers:
   - type: url
-    value: "[OSF-Link]"
+    value: "https://osf.io/4rqs2"
     description: OSF preregistration
 preferred-citation:
   type: generic
