@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this repository, please cite it as below."
+type: software
+title: "Does Merge Consensus Know What the Merged Model Does Not Know? A Preregistered Test of Optimal-Transport Consensus as a Cheap Uncertainty and Out-of-Distribution Signal for Heterogeneous Model Merging"
+authors:
+  - family-names: Knochenhauer
+    given-names: Jan
+    affiliation: Independent researcher
+license: MIT
+repository-code: "https://github.com/JanKnochenhauer/ot-merge-consensus-uncertainty"
+url: "https://github.com/JanKnochenhauer/ot-merge-consensus-uncertainty"
+identifiers:
+  - type: url
+    value: "[OSF-Link]"
+    description: OSF preregistration
+preferred-citation:
+  type: generic
+  authors:
+    - family-names: Knochenhauer
+      given-names: Jan
+      affiliation: Independent researcher
+  title: "Does Merge Consensus Know What the Merged Model Does Not Know? A Preregistered Test of Optimal-Transport Consensus as a Cheap Uncertainty and Out-of-Distribution Signal for Heterogeneous Model Merging"
+  year: 2026
+  notes: preprint
+  url: "https://github.com/JanKnochenhauer/ot-merge-consensus-uncertainty"

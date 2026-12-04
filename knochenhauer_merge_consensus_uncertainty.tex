@@ -1,0 +1,256 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.0cm,top=1.9cm,bottom=1.7cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{multicol}
+\usepackage[compact]{titlesec}
+\titlespacing*{\section}{0pt}{1.1ex plus .2ex}{0.5ex}
+\titlespacing*{\subsection}{0pt}{0.9ex plus .2ex}{0.35ex}
+\titlespacing*{\paragraph}{0pt}{0.7ex plus .2ex}{0.35em}
+
+\DeclareMathOperator{\std}{std}
+\DeclareMathOperator{\AUROC}{AUROC}
+\DeclareMathOperator{\AURC}{AURC}
+\DeclareMathOperator{\MSP}{MSP}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+\newtheoremstyle{hypostyle}
+  {8pt plus 2pt}{8pt plus 2pt}%
+  {\normalfont}%
+  {0pt}%
+  {\bfseries}%
+  {.}%
+  {0.5em}%
+  {\thmname{#1}~\thmnumber{#2}\thmnote{\ {(#3)}}}
+\theoremstyle{hypostyle}
+\newtheorem{hypothesis}{Hypothesis}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tbd}[1]{\textcolor{red!70!black}{\textbf{[TBD: #1]}}}
+
+\hypersetup{
+  pdftitle={Does Merge Consensus Know What the Merged Model Does Not Know?},
+  pdfauthor={Jan Knochenhauer}
+}
+
+\title{Does Merge Consensus Know What the Merged Model Does Not Know?\\
+\large A Preregistered Test of Optimal-Transport Consensus as a Cheap Uncertainty and Out-of-Distribution Signal for Heterogeneous Model Merging}
+\author{Jan Knochenhauer\\\small Independent researcher}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+One-shot model merging via optimal transport (OT) computes a soft transport plan between the channels of two independently trained networks and then discards it once the weights are interpolated. This paper asks whether that plan carries usable epistemic information about the merged model. From the Sinkhorn plan \(P\) and the activation correlation of matched partners on calibration data, I derive a per-channel consensus \(\kappa_j \in [0,1]\) and a provenance asymmetry \(\delta_j \in [-1,1]\), keep them as construction metadata after merging, and read them out at inference time as an input-dependent consensus score \(c(x) = \sum_j \kappa_j |h_j(x)| / \sum_j |h_j(x)|\) over a late convolutional layer. The read-out costs one weighted sum per input. The protocol is preregistered and reuses the heterogeneous CIFAR-10 pipeline of a companion study (12 width-scalable CNNs, 66 OTFusion-style merges with REPAIR). Three hypothesis families compare \(c(x)\) with the maximum softmax probability (MSP) and the energy score for misclassification detection on clean CIFAR-10 (H1), for error detection under covariate shift on CIFAR-10-C (H2, alone and combined with MSP), and for SVHN out-of-distribution detection (H3). Controls include \(\kappa\) permuted across channels, the pair-level Sinkhorn cost as a global competing signal, temperature scaling, and the true two-model ensemble as an upper reference. An exploratory variant \(c_{\mathrm{dyn}}(x)\) compares merged activations with stored partner statistics. Because MSP is hard to beat, a null result on clean data is expected and will be reported as such. This version contains no results; all result fields are placeholders.
+\end{abstract}
+
+\section{Introduction}
+Merging two trained networks into one without retraining is attractive whenever ensembles are too expensive at inference time. For networks with different initialisations or widths, OT-based alignment such as OTFusion~\cite{singh2020} first computes a soft correspondence \(P \in \mathbb{R}^{C_A \times C_B}\) between the channels of a host \(A\) and a satellite \(B\), aligns \(B\) accordingly and interpolates the weights. In the companion study~\cite{knochenhauer2026} I used exactly this pipeline to test whether convex-hull geometry predicts how much accuracy such a merge loses.
+The mean width of the convex hull of a finite point set is a diversity, a multi-way generalization of a metric, in the sense of Bryant and Tupper~\cite{bryant2014,bryant2024}.
+
+The present paper looks at a different by-product of the same pipeline. The transport plan records, for every merged channel, whether the two source models agreed on what it computes: a concentrated row of \(P\) with a well-correlated partner indicates consensus, a diffuse row or a poorly correlated partner a compromise. Standard merging discards this information, whereas ensembles retain disagreement and are among the strongest uncertainty estimators~\cite{lakshminarayanan2017}, at the price of running every member.
+
+The question studied here is therefore deliberately narrow:
+\begin{quote}
+\emph{Does merge consensus, read from the OT plan and kept as metadata after merging, serve as a cheap per-input uncertainty or OOD signal for the merged model?}
+\end{quote}
+The claim is not a new merging architecture. Graph-union style merging that keeps unmatched features is already covered by partial fusion~\cite{morelli2026}, ZipIt!~\cite{stoica2023} and training-free heterogeneous merging~\cite{xu2024}, and is not pursued. The contribution is (i) a concrete definition of consensus \(\kappa\) and provenance \(\delta\) from the OT plan, (ii) a zero-training read-out \(c(x)\) and an exploratory dynamic variant \(c_{\mathrm{dyn}}(x)\), and (iii) a preregistered protocol with controls that separate a genuine per-input signal from a pair-level proxy for merge quality. Two risks are stated up front. First, \(\kappa\) is static, so \(c(x)\) varies only through which channels fire and may be nearly constant across inputs. Second, MSP is a very strong baseline for misclassification detection~\cite{hendrycks2017,kalita2026}; the realistic expectation is no gain in-distribution and at most a gain under shift.
+
+\section{Related Work}
+\paragraph{Heterogeneous and OT-based merging.}
+OTFusion~\cite{singh2020} aligns neurons via (entropic) optimal transport before averaging; Git Re-Basin~\cite{ainsworth2023} uses permutation matching and REPAIR~\cite{jordan2023} corrects the variance collapse of interpolated networks. Partial fusion~\cite{morelli2026} matches similar neurons via partial OT and keeps the rest separate, trading off between ensembles and weight aggregation. ZipIt!~\cite{stoica2023} merges features within and across models and keeps unshared features; training-free heterogeneous merging~\cite{xu2024} handles depth and width differences. Neuron transplantation~\cite{oz2025} and retrofitting-based fusion~\cite{luenam2025} are further fusion strategies, and ReForge~\cite{li2026} refines an already merged model by anchor-regularised regression. None of the works I read retain the matching confidence as a run-time signal; this is not a claim of an unoccupied field.
+
+\paragraph{Keeping ensemble uncertainty in a single model.}
+Ensemble distribution distillation (EnD\(^2\))~\cite{malinin2019} trains a single network to reproduce the distribution of ensemble predictions. BatchEnsemble~\cite{wen2020} and Packed-Ensembles~\cite{laurent2022} make ensembles cheaper by sharing weights or packing members; Zamyatin et al.~\cite{zamyatin2026} ask whether BatchEnsemble behaves as a single model with respect to calibration and diversity. Bayes by Backprop~\cite{blundell2015} keeps a distribution per weight, which is the Bayesian form of ``an edge as a vector''. The present approach differs in that it requires no training and keeps only one scalar per channel derived from the merge itself.
+
+\paragraph{Disagreement and agreement as confidence.}
+CaliFuse~\cite{shen2026} uses representational heterogeneity between foundation models for calibrated uncertainty in whole-slide image classification; neuron agreement~\cite{chen2025} reads agreement among LLM neurons as a correctness signal. Both work outside model merging.
+
+\paragraph{Uncertainty and OOD baselines.}
+MSP~\cite{hendrycks2017} is the standard baseline for misclassification and OOD detection, temperature scaling~\cite{guo2017} the standard post-hoc calibration, and the energy score~\cite{liu2020} a strong OOD baseline. DDU~\cite{mukhoti2021} shows that simple single-model feature-density methods can be competitive. Kalita and Singh~\cite{kalita2026} analyse when perturbation consistency adds information beyond softmax confidence, which is the bar \(c(x)\) has to clear. Selective classification and the risk--coverage curve follow Geifman and El-Yaniv~\cite{geifman2017}; covariate shift uses CIFAR-10-C~\cite{hendrycks2019}.
+
+\section{Method}
+
+\subsection{Shared merging pipeline}
+The pipeline is taken unchanged from the companion study~\cite{knochenhauer2026}. A bias-free three-block CNN (ReLU, max pooling, global average pooling (GAP), linear head) is trained at widths \(\{0.5, 0.75, 1.0, 1.5\}\times(32,64,128)\) channels with three seeds each. For every unordered pair the wider model is the host \(A\) and the narrower the satellite \(B\). On \(N_{\mathrm{OT}} = 512\) calibration images, GAP activations of active channels are \(L_2\)-normalised, the cost \(C_{ij} = \max(0,\,2 - 2\langle v_{A,i}, v_{B,j}\rangle)\) is formed, and a log-domain Sinkhorn solver (\(\lambda = 0.05\), uniform marginals) returns the plan, which is row-normalised to \(P^{(l)} \in \mathbb{R}^{C_A \times C_B}\). Weights are merged as \(W^{(l)} = \tfrac12 W_A^{(l)} + \tfrac12 P^{(l)} W_B^{(l)} (P^{(l-1)})^{\top}\) and the merged network is rescaled layer by layer with multiplicative REPAIR~\cite{jordan2023} to the target standard deviation \(\tfrac12\sigma_A + \tfrac12 P\sigma_B\) of the post-ReLU pre-GAP maps. The preregistered primary analysis evaluates the REPAIR-rescaled merge \(M\); the raw merge is a sensitivity analysis (\code{-{}-repair off}).
+
+\subsection{Consensus and provenance metadata}
+\begin{definition}[Consensus \(\kappa\)]
+For merged channel \(j\) in layer \(l\), let \(\bar P_{j\cdot}\) be the row of \(P^{(l)}\) normalised to sum one and \(n_B^{\mathrm{act}}\) the number of active satellite channels. With the transported partner activation \(\tilde h^{B}_j(x) = \sum_k P_{jk} h^{B}_k(x)\) and the Pearson correlation \(\rho_j\) between \(h^A_j\) and \(\tilde h^B_j\) over a separate calibration split (\(N_{\mathrm{stats}} = 2000\) images),
+\enlargethispage{2.5\baselineskip}
+\begin{equation}
+\kappa_j = \underbrace{\Bigl(1 - \frac{H(\bar P_{j\cdot})}{\log n_B^{\mathrm{act}}}\Bigr)}_{\text{concentration}} \cdot \max(0, \rho_j) \;\in [0,1].
+\end{equation}
+Dead host rows receive \(\kappa_j = 0\). High \(\kappa_j\) means that the transport mass is concentrated on a partner whose activation agrees with the host channel.
+\end{definition}
+
+\begin{definition}[Provenance \(\delta\)]
+With \(a_j = \lVert \tfrac12 W_{A,j}\rVert\) and \(b_j = \lVert \tfrac12 (P^{(l)} W_B^{(l)} (P^{(l-1)})^{\top})_j\rVert\) the norms of the two contributions to merged filter \(j\), \(\delta_j = (a_j - b_j)/(a_j + b_j) \in [-1,1]\); \(\delta_j \to +1\) means the merged filter is dominated by the host, \(\delta_j \to -1\) by the satellite.
+\end{definition}
+\(\kappa\) and \(\delta\) are stored alongside the merged weights (one scalar each per channel). In this protocol \(\delta\) is descriptive only: I report its distribution and its correlation with \(\kappa\).
+
+\subsection{Input-level consensus score}
+Let \(h_j(x) \ge 0\) be the GAP activation of merged channel \(j\) in \code{conv3} for input \(x\). The confirmatory score is
+\begin{equation}
+c(x) = \frac{\sum_j \kappa_j\, |h_j(x)|}{\sum_j |h_j(x)|} \in [0,1],
+\end{equation}
+i.e.\ the activation-weighted average consensus of the channels that the input actually uses. An input that is processed mainly by consensus channels gets a high score; an input that drives compromise channels gets a low one. A multi-layer variant \(c_{\mathrm{multi}}\) averages \(c\) over \code{conv1}--\code{conv3} (exploratory). Because \(\kappa\) is static, the input dependence of \(c\) comes only from the activation pattern. As a sanity check for this risk I report the coefficient of variation \(\mathrm{CV}(c) = \std_x c(x) / \mathbb{E}_x c(x)\) per pair.
+
+\subsection{Exploratory dynamic consensus \texorpdfstring{$c_{\mathrm{dyn}}$}{c\_dyn}}
+To obtain a score that reacts to how an input is processed, I additionally store per-channel calibration statistics \((\mu^{p}_i, \sigma^{p}_i)\) of the matched partner activation and define
+\begin{equation}
+\begin{aligned}
+d_i(x) &= \frac{\max\bigl(0,\, h_i(x) - \mu^{p}_i\bigr)}{\sigma^{p}_i + \varepsilon}\ \text{ if } h_i(x) > 0,\qquad d_i(x) = 0 \text{ otherwise},\\
+c_{\mathrm{dyn}}(x) &= \frac{\sum_i \kappa_i\, |h_i(x)|\, e^{-d_i(x)}}{\sum_i |h_i(x)| + \varepsilon}.
+\end{aligned}
+\end{equation}
+A channel contributes fully only if it is a consensus channel \emph{and} its merged activation does not exceed the range that its partner produced on clean calibration data.
+
+\paragraph{Why one-sided.}
+\((\mu^{p}_i, \sigma^{p}_i)\) are GAP-level statistics over calibration images, the same quantity as \(h_i(x)\). GAP-of-ReLU activations are non-negative and right-skewed with many zeros, so a symmetric z-score \(|h_i - \mu^p_i|/\sigma^p_i\) would penalise a channel that is merely inactive for this input. The primary \(c_{\mathrm{dyn}}\) therefore penalises only upward deviations and only on active channels (\(h_i > 0\)); for an inactive channel \(d_i\) is not evaluated, and \(|h_i| = 0\) already removes it from numerator and denominator. The symmetric variant, \(d_i = |h_i - \mu^p_i|/(\sigma^p_i + \varepsilon)\) on all channels, is computed as \(c_{\mathrm{dyn,sym}}\) and logged for comparison. This design change was made before registration and before any confirmatory run.
+
+\paragraph{Normalisation state (REPAIR interaction).}
+\((\mu^{p}_i, \sigma^{p}_i)\) must be collected in the same normalisation state as the merged layer in which \(h_i(x)\) is read; otherwise \(d_i\) merely measures the REPAIR rescaling. Because REPAIR is purely multiplicative per channel, the transported partner map is mapped onto the evaluated layer's profile with the equivalent factor
+\begin{equation}
+s_i = \sigma^{\mathrm{pre}}_{M,i} / \sigma^{\mathrm{pre}}_{\tilde B,i},
+\qquad
+\mu^{p}_i = \mathbb{E}\bigl[s_i \tilde h^B_i\bigr],\quad
+\sigma^{p}_i = \std\bigl[s_i \tilde h^B_i\bigr],
+\end{equation}
+Here \(\tilde h^B_i = \sum_k P_{ik} h^B_k\) is the GAP-averaged partner activation, while \(s_i\) is computed from the pre-GAP standard deviations (the quantity REPAIR equalises) of the evaluated merge \(M\) and of the transported partner map, both on the calibration split. Because GAP is a linear spatial average, the multiplicative REPAIR factor \(s_i\) carries over exactly to the GAP output. With \code{-{}-repair on}, \(M\) is the rescaled merge, so the partner statistics are effectively recorded after the equivalent REPAIR rescaling; with \code{-{}-repair off}, both sides are read before REPAIR. As a preregistered sanity check, the mean of \(d_i\) over active channel entries and clean held-out validation images should be \(O(1)\) (threshold \(\le 2\); the symmetric mean over all entries is logged as well) and the mean standardised shift \((\mathbb{E}[h_i] - \mu^p_i)/\sigma^p_i\) should not be systematic (\(|\cdot| \le 1\)); if fewer than 80\% of pairs pass, \(c_{\mathrm{dyn}}\) is reported as normalisation-confounded. The unmapped statistics and the ratio \(\mathrm{mean}(\mu^p)/\mathrm{mean}(h_M)\) are logged for comparison.
+
+\subsection{Exploratory provenance score \texorpdfstring{$d_{\mathrm{prov}}$}{d\_prov}}
+The provenance asymmetry \(\delta\) is also read out per input, \(d_{\mathrm{prov}}(x) = \sum_j \delta_j |h_j(x)| / \sum_j |h_j(x)| \in [-1,1]\): does an input run mainly through host-dominated (\(+\)) or satellite-dominated (\(-\)) channels? It is not oriented as a confidence score, so no sign of its AUROC is assumed; it is evaluated against chance (AUROC \(0.5\)) and is not part of the confirmatory families.
+
+\subsection{Baselines and controls}
+All scores are oriented so that larger means more confident or more in-distribution.
+\begin{itemize}[leftmargin=*,itemsep=0pt]
+\item \textbf{Softmax baselines:} MSP~\cite{hendrycks2017}, negative predictive entropy, energy \(\log\sum_k e^{z_k}\)~\cite{liu2020}, and MSP after temperature scaling~\cite{guo2017} fitted on a clean validation split.
+\item \textbf{\(\kappa\) permutation:} \(\kappa\) shuffled across the channels of \code{conv3} (200 permutations per pair). If \(c\) does not beat its permuted version, the OT assignment carries no information beyond ``some channel weighting''.
+\item \textbf{Pair-level Sinkhorn cost:} the mean OT cost is constant within a pair; it is used as a global competing signal in a pooled analysis across pairs, together with a pair-centred \(c(x) - \bar c_{\mathrm{pair}}\), to separate a per-input signal from a proxy for merge quality.
+\item \textbf{Ensemble reference:} the true \(A/B\) ensemble (ensemble MSP and negative Jensen--Shannon disagreement) as an upper reference at twice the inference cost~\cite{lakshminarayanan2017}.
+\item \textbf{Exploratory control \(c_{\mathrm{dyn,unif}}\):} \(c_{\mathrm{dyn}}\) with \(\kappa_i = 1\) for all channels, i.e.\ the pure deviation term without any OT-plan contribution. The paired comparison \(c_{\mathrm{dyn}}\) vs.\ \(c_{\mathrm{dyn,unif}}\) asks whether \(\kappa\) adds information beyond the deviation.
+\item \textbf{Exploratory baseline Mahalanobis (Maha):} class-conditional Gaussians with one tied covariance on the \code{conv3} GAP features of the merged model~\cite{lee2018}; confidence \(=-\min_k (f-\mu_k)^{\top}\Sigma_{\mathrm{reg}}^{-1}(f-\mu_k)\). Class means and \(\Sigma\) are fitted on exactly the same \code{cal\_stats} split (\(N=2000\)) that provides \(\mu^p_i,\sigma^p_i\). The covariance is regularised as \(\Sigma_{\mathrm{reg}} = \Sigma + \lambda I\) with \(\lambda = 10^{-3}\,\mathrm{tr}(\Sigma)/C\) (\(C\) channels, up to 192 at width 1.5, some dead), inverted by a linear solve with \(\mathrm{pinv}\) (\code{rcond}\(=10^{-5}\)) as fallback; \(\lambda\), the condition number and the fallback rate are logged. It is a competing baseline for error and OOD detection next to MSP and energy.
+\item \textbf{Combination:} a logistic regression on \((\MSP, c)\) fitted on the clean validation split, and (exploratory) an input-dependent temperature \(T(x) = T_0 e^{-\eta c(x)}\) with \((T_0,\eta)\) fitted by NLL on the same split.
+\end{itemize}
+
+\section{Preregistered Protocol}
+
+\paragraph{Data and splits.}
+CIFAR-10 training images 0--44\,999 train the models (18 epochs, AdamW, cosine schedule, as in~\cite{knochenhauer2026}); images 45\,000--45\,511 compute the OT plans and REPAIR; 45\,512--47\,511 compute \(\kappa\) and the partner statistics; 47\,512--49\,999 form the clean validation split for temperature scaling, \(T(x)\), the logistic combination and the \(c_{\mathrm{dyn}}\) sanity check. Evaluation uses the full CIFAR-10 test set (H1), CIFAR-10-C~\cite{hendrycks2019} with all 15 corruptions \(\times\) 5 severities and a fixed subset of 2\,000 test images per cell (H2), and 10\,000 fixed SVHN test images against the CIFAR-10 test set (H3). If CIFAR-10-C cannot be downloaded, an approximate re-implementation of eight corruptions is generated; this would be reported as a deviation.
+
+\paragraph{Sampling plan.}
+12 models (fixed seeds 11--13, 21--23, 31--33, 41--43), all 66 pairs, fixed data seeds. No optional stopping; the unit of analysis is the pair.
+
+\begin{hypothesis}[Clean error detection]
+On the CIFAR-10 test set, \(\AUROC\) (correct vs.\ wrong, H1a) and \(\AURC\) (H1b) of \(c\) differ from those of MSP. A null result is the expected outcome.
+\end{hypothesis}
+\begin{hypothesis}[Error detection under shift]
+On CIFAR-10-C (mean over cells), \(c\) (H2a: \(\AUROC\), H2b: \(\AURC\)) and the logistic combination \(\MSP{+}c\) (H2c: \(\AUROC\), H2d: \(\AURC\)) outperform MSP alone.
+\end{hypothesis}
+\begin{hypothesis}[OOD detection]
+For CIFAR-10 vs.\ SVHN, \(c\) outperforms MSP and energy in \(\AUROC\) (H3a, H3b) and FPR at 95\% TPR (H3c, H3d).
+\end{hypothesis}
+
+\paragraph{Statistics.}
+For every test, the per-pair difference \(\Delta\) is oriented so that \(\Delta > 0\) favours the consensus signal. I use a two-sided Wilcoxon signed-rank test over the 66 pairs and apply Holm's correction within each family (H1: 2 tests, H2: 4, H3: 4) at \(\alpha = 0.05\). The \(\kappa\)-permutation control forms its own Holm family (3 tests). Effect sizes are the mean and median \(\Delta\), the matched-pairs rank-biserial correlation, a pair-level bootstrap 95\% CI and, because pairs share models, a model-cluster bootstrap CI that resamples the 12 models. Partial Spearman correlations controlling for the width difference, with Mantel node-permutation p-values as in~\cite{knochenhauer2026}, relate \(\Delta\) and the pair mean of \(c\) to the OT cost and to the merged error rate.
+
+\paragraph{Decision rule.}
+A hypothesis counts as supported only if (i) its Holm-adjusted p-value is below 0.05, (ii) mean and median \(\Delta\) are positive, and (iii) the matching \(\kappa\)-permutation control is Holm-significant with \(\Delta > 0\). If (i)--(ii) hold but (iii) fails, the result is reported as ``baseline beaten, but the OT structure is not shown to matter''. Significant negative \(\Delta\) is reported as the consensus signal being worse.
+
+\paragraph{Exploratory analyses.}
+\(c_{\mathrm{dyn}}\), \(c_{\mathrm{dyn,sym}}\), \(d_{\mathrm{prov}}\), \(c_{\mathrm{multi}}\), \(T(x)\), the combination on clean data and SVHN, per-corruption and per-severity curves, the raw-merge sensitivity analysis and the ensemble reference are exploratory. So are the two additional controls: \(c_{\mathrm{dyn}}\) vs.\ \(c_{\mathrm{dyn,unif}}\) (does \(\kappa\) add information beyond the deviation term; paired over the 66 pairs, \(\AUROC\) and \(\AURC\) on clean data and CIFAR-10-C, \(\AUROC\) on SVHN) and the Mahalanobis baseline (\(c\) and \(c_{\mathrm{dyn}}\) vs.\ Maha, plus Maha vs.\ MSP and energy). All exploratory tests, including these (40 in total), are Holm-corrected only within the exploratory set; the confirmatory structure (H1--H3 and the \(\kappa\)-permutation family) is unchanged and does not depend on them.
+
+\section{Expected Results and Analysis Plan}
+\emph{All numbers below are placeholders. No confirmatory data have been collected; only a CPU smoke test of the pipeline has been run.}
+
+\begin{table}[h]
+\centering\footnotesize
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Family & Test & mean \(\Delta\) & 95\% CI (cluster) & \(r_{\mathrm{rb}}\) & \(p_{\mathrm{Holm}}\) & Decision\\
+\midrule
+H1 & \(\AUROC\) / \(\AURC\) \(c\) vs MSP & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{}\\
+H2 & \(\AUROC\) / \(\AURC\) \(c\) vs MSP & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{}\\
+H2 & \(\AUROC\) / \(\AURC\) MSP\(+c\) vs MSP & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{}\\
+H3 & \(\AUROC\) \(c\) vs MSP / energy & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{}\\
+H3 & FPR95 \(c\) vs MSP / energy & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{}\\
+C & \(c\) vs \(\kappa\)-permuted (3 sets) & \tbd{} & \tbd{} & \tbd{} & \tbd{} & --\\
+E & \(c_{\mathrm{dyn}}\) vs \(c_{\mathrm{dyn,unif}}\); \(c\), \(c_{\mathrm{dyn}}\) vs Maha & \tbd{} & \tbd{} & \tbd{} & \tbd{} & expl.\\
+\bottomrule
+\end{tabular}
+\caption{Confirmatory results (placeholders; one row per test in the final version, filled from \code{consensus\_v14\_repair\_on\_results.json}).}
+\end{table}
+
+\paragraph{How the outcomes will be read.}
+\begin{itemize}[leftmargin=*,itemsep=0pt]
+\item \textbf{Null on H1, positive on H2/H3:} the expected ``honest'' pattern; merge consensus adds information precisely where a single softmax becomes overconfident.
+\item \textbf{Null everywhere:} OT consensus as defined here is not a useful uncertainty signal for these models; this is reported as a negative result together with the effect-size CIs.
+\item \textbf{\(c\) beats MSP but not its permuted version:} the gain comes from an arbitrary channel weighting (for example from activation sparsity), not from the OT assignment.
+\item \textbf{Pooled OT cost explains the pooled gain:} if the pair-centred \(c\) loses its advantage, \(c\) acts as a pair-quality proxy, not as a per-input signal.
+\item \textbf{Low \(\mathrm{CV}(c)\)} (risk 1, \tbd{median CV}): \(c_{\mathrm{dyn}}\) is then the relevant exploratory follow-up, contingent on its sanity check (mean \(d_i\) \tbd{}, shift \tbd{}).
+\end{itemize}
+Further descriptives: Spearman\((c,\MSP)\) \tbd{}, \(\kappa\)/\(\delta\) distributions \tbd{}, pooled \(\AUROC\) of \(c\), pair-centred \(c\) and OT cost \tbd{}, ensemble gap \tbd{}.
+
+\section{Limitations}
+\begin{itemize}[leftmargin=*,itemsep=0pt]
+\item \textbf{Scale and coverage.} Small bias-free CNNs on CIFAR-10; transfer to large models or LLM merging is open. The related-work search was not exhaustive.
+\item \textbf{Static \(\kappa\).} \(c(x)\) varies only through the activation pattern and may be nearly constant; this is checked, not solved, by the CV diagnostic and the exploratory \(c_{\mathrm{dyn}}\). The one-sided \(c_{\mathrm{dyn}}\) uses GAP-level partner statistics and reacts only to upward deviations; downward deviations (a normally active channel falling silent) are deliberately ignored.
+\item \textbf{Normalisation state of \(c_{\mathrm{dyn}}\).} The partner statistics are mapped with a per-channel multiplicative factor equivalent to REPAIR. This matches the pre-GAP scale but not necessarily the GAP mean (the logged ratio \(\mathrm{mean}(\mu^p)/\mathrm{mean}(h_M)\) may deviate from 1); a systematic shift would make \(d_i\) measure the merge itself rather than input atypicality, which is why the sanity check is preregistered and \(c_{\mathrm{dyn}}\) remains exploratory.
+\item \textbf{Dependence between pairs.} The 66 pairs share 12 models, so the Wilcoxon test over pairs is anti-conservative; the model-cluster bootstrap CI is reported as the more conservative interval.
+\item \textbf{Fixed design choices.} The form of \(\kappa\), the layer and \(\lambda = 0.05\) are fixed a priori, not tuned; other definitions may behave differently.
+\item \textbf{Retraining.} Models are retrained by v14 with the same seeds and recipe as v13; because of non-deterministic GPU kernels they are not bit-identical to the companion study's models.
+\end{itemize}
+
+\paragraph{Reproducibility.}
+\code{user\_cnn\_consensus\_v14.py} is self-contained (pipeline copied from v13, which is unchanged), runs on CUDA and ROCm via the same \code{cuda} path, seeds all generators, exposes \code{-{}-bf16}, \code{-{}-cudnn-benchmark}, \code{-{}-deterministic} and \code{-{}-repair}, and writes NaN-free JSON/CSV (\code{null}) with the script's SHA-256. Logits and GAP activations of the 12 base models are computed once and cached (about 0.13\,GB RAM; \code{-{}-no-cache} reproduces the identical numbers), CIFAR-10-C is streamed per cell, and the SVHN and CIFAR-10-C downloads are MD5-verified and written atomically. The preregistration is deposited on OSF before the confirmatory run: \tbd{OSF link}. Code: \url{https://github.com/JanKnochenhauer/ot-merge-consensus-uncertainty} (registered version: Git tag \code{v14-prereg}).
+
+\paragraph{Use of AI tools.}
+In preparing this work, I interacted with AI assistants, namely xAI's Grok and Google Gemini. They were used to discuss and refine ideas, assist with writing and debugging the experiment code, draft and edit parts of the text, prepare the preregistration and repository materials, and verify references. All outputs were reviewed, tested, and revised by me. The research questions, hypotheses, study design, choice of confirmatory tests, and interpretations are my own decisions. AI tools are not listed as authors, as they cannot take responsibility for the work; I take full responsibility for the content of this paper, including any remaining errors.
+
+\vspace{-0.2em}\enlargethispage{3.5\baselineskip}
+\begin{multicols}{2}
+\setlength{\columnsep}{0.7em}
+\begin{thebibliography}{30}\scriptsize\raggedright\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\parskip}{0pt}\setlength{\baselineskip}{8.0pt}
+\bibitem{ainsworth2023} Ainsworth, S.~K., Hayase, J., \& Srinivasa, S. (2023). Git Re-Basin: Merging Models modulo Permutation Symmetries. \textit{ICLR 2023}. arXiv:2209.04836.
+\bibitem{blundell2015} Blundell, C., Cornebise, J., Kavukcuoglu, K., \& Wierstra, D. (2015). Weight Uncertainty in Neural Networks. \textit{ICML 2015}. arXiv:1505.05424.
+\bibitem{bryant2014} Bryant, D., \& Tupper, P. (2014). Diversities and the geometry of hypergraphs. \textit{Discrete Mathematics \& Theoretical Computer Science}, 16(2). doi:10.46298/dmtcs.2080. arXiv:1312.5408.
+\bibitem{bryant2024} Bryant, D., \& Tupper, P. (2024). Linear and sublinear diversities. arXiv:2412.07092.
+\bibitem{chen2025} Chen, K., Wang, Y., Xiong, K., et al. (2025). Do LLMs Signal When They're Right? Evidence from Neuron Agreement. arXiv:2510.26277.
+\bibitem{geifman2017} Geifman, Y., \& El-Yaniv, R. (2017). Selective Classification for Deep Neural Networks. \textit{NeurIPS 2017}. arXiv:1705.08500.
+\bibitem{guo2017} Guo, C., Pleiss, G., Sun, Y., \& Weinberger, K.~Q. (2017). On Calibration of Modern Neural Networks. \textit{ICML 2017}. arXiv:1706.04599.
+\bibitem{hendrycks2017} Hendrycks, D., \& Gimpel, K. (2017). A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks. \textit{ICLR 2017}. arXiv:1610.02136.
+\bibitem{hendrycks2019} Hendrycks, D., \& Dietterich, T. (2019). Benchmarking Neural Network Robustness to Common Corruptions and Perturbations. \textit{ICLR 2019}. arXiv:1903.12261.
+\bibitem{jordan2023} Jordan, K., Sedghi, H., Saukh, O., Entezari, R., \& Neyshabur, B. (2023). REPAIR: REnormalizing Permuted Activations for Interpolation Repair. \textit{ICLR 2023}. arXiv:2211.08403.
+\bibitem{kalita2026} Kalita, A., \& Singh, M.~T. (2026). When Does Perturbation Consistency Add Information Beyond Softmax Confidence? Theory and Evidence for the Decision Consistency Framework. arXiv:2610.36640.
+\bibitem{knochenhauer2026} Knochenhauer, J. (2026). Probing Geometric Predictors of Heterogeneous Model Merging: Gaussian Mean Width, ReLU Orthant Centering, and Sequential Variance Repair. Companion preprint/protocol, December 2026. \url{https://github.com/JanKnochenhauer/ot-mean-width-merging}; preregistration \url{https://osf.io/e3u2d}.
+\bibitem{lakshminarayanan2017} Lakshminarayanan, B., Pritzel, A., \& Blundell, C. (2017). Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles. \textit{NeurIPS 2017}. arXiv:1612.01474.
+\bibitem{laurent2022} Laurent, O., Lafage, A., Tartaglione, E., et al. (2023). Packed-Ensembles for Efficient Uncertainty Estimation. \textit{ICLR 2023}. arXiv:2210.09184.
+\bibitem{lee2018} Lee, K., Lee, K., Lee, H., \& Shin, J. (2018). A Simple Unified Framework for Detecting Out-of-Distribution Samples and Adversarial Attacks. \emph{NeurIPS 2018}. arXiv:1807.03888.
+\bibitem{li2026} Li, K., Han, S., Su, Q., \& Ji, S. (2026). ReForge: Refining Merged Models with Anchor-Regularized Regression. arXiv:2605.12843.
+\bibitem{liu2020} Liu, W., Wang, X., Owens, J.~D., \& Li, Y. (2020). Energy-based Out-of-distribution Detection. \textit{NeurIPS 2020}. arXiv:2010.03759.
+\bibitem{luenam2025} Luenam, P., Spanopoulos, A., Sant, A., et al. (2025). Model Fusion via Retrofitting. arXiv:2507.00037.
+\bibitem{malinin2019} Malinin, A., Mlodozeniec, B., \& Gales, M. (2020). Ensemble Distribution Distillation. \textit{ICLR 2020}. arXiv:1905.00076.
+\bibitem{morelli2026} Morelli, F., \& Eckstein, S. (2026). Partial Fusion of Neural Networks: Efficient Tradeoffs Between Ensembles and Weight Aggregation. arXiv:2605.22350.
+\bibitem{mukhoti2021} Mukhoti, J., Kirsch, A., van Amersfoort, J., Torr, P.~H.~S., \& Gal, Y. (2021). Deep Deterministic Uncertainty: A Simple Baseline. arXiv:2102.11582.
+\bibitem{oz2025} \"Oz, M., Kiefer, N., Debus, C., et al. (2025). Model Fusion via Neuron Transplantation. arXiv:2502.06849.
+\bibitem{shen2026} Shen, Y., Wang, Y., Liao, Z., et al. (2026). When Foundation Models Disagree: Representational Heterogeneity for Calibrated Uncertainty in Whole-Slide Image Classification. arXiv:2611.26159.
+\bibitem{singh2020} Singh, S.~P., \& Jaggi, M. (2020). Model Fusion via Optimal Transport. \textit{NeurIPS 2020}. arXiv:1910.05653.
+\bibitem{stoica2023} Stoica, G., Bolya, D., Bjorner, J., et al. (2024). ZipIt! Merging Models from Different Tasks without Training. \textit{ICLR 2024}. arXiv:2305.03053.
+\bibitem{wen2020} Wen, Y., Tran, D., \& Ba, J. (2020). BatchEnsemble: An Alternative Approach to Efficient Ensemble and Lifelong Learning. \textit{ICLR 2020}. arXiv:2002.06715.
+\bibitem{xu2024} Xu, Z., Zheng, H., Song, J., Sun, L., \& Song, M. (2024). Training-free Heterogeneous Model Merging. arXiv:2501.00061.
+\bibitem{zamyatin2026} Zamyatin, A., Indri, P., Malhotra, S., \& G\"artner, T. (2026). Is BatchEnsemble a Single Model? On Calibration and Diversity of Efficient Ensembles. arXiv:2601.16936.
+\end{thebibliography}
+\end{multicols}
+
+\end{document}
